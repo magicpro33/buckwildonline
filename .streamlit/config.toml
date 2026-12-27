@@ -1,0 +1,17 @@
+[server]
+# The game itself is served from the "static" folder next to app.py.
+enableStaticServing = true
+showEmailPrompt = false
+# The game files never change while the app runs, so don't watch them.
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "dark"
+primaryColor = "#b6e02a"
+backgroundColor = "#0d0f0c"

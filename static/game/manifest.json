@@ -1,0 +1,78 @@
+{
+ "config": {
+  "args": [],
+  "canvasResizePolicy": 2,
+  "emscriptenPoolSize": 8,
+  "ensureCrossOriginIsolationHeaders": true,
+  "executable": "index",
+  "experimentalVK": false,
+  "fileSizes": {
+   "index.pck": 87201596,
+   "index.wasm": 1350802
+  },
+  "focusCanvas": true,
+  "gdextensionLibs": [
+   "buckwild.template_release.so"
+  ],
+  "godotPoolSize": 4
+ },
+ "scripts": [
+  {
+   "src": "bw_gl.js"
+  }
+ ],
+ "files": {
+  "buckwild.template_release.so": {
+   "size": 1417516,
+   "type": "application/wasm",
+   "gzip": true,
+   "parts": [
+    {
+     "name": "buckwild.template_release.so.af569592d180.00.bin",
+     "size": 456936
+    }
+   ]
+  },
+  "index.pck": {
+   "size": 87201596,
+   "type": "application/octet-stream",
+   "gzip": false,
+   "parts": [
+    {
+     "name": "index.pck.33217db3f2a3.00.bin",
+     "size": 41943040
+    },
+    {
+     "name": "index.pck.33217db3f2a3.01.bin",
+     "size": 41943040
+    },
+    {
+     "name": "index.pck.33217db3f2a3.02.bin",
+     "size": 3315516
+    }
+   ]
+  },
+  "index.side.wasm": {
+   "size": 36021148,
+   "type": "application/wasm",
+   "gzip": true,
+   "parts": [
+    {
+     "name": "index.side.wasm.5d7ffe18fde7.00.bin",
+     "size": 9922357
+    }
+   ]
+  },
+  "index.wasm": {
+   "size": 1350802,
+   "type": "application/wasm",
+   "gzip": true,
+   "parts": [
+    {
+     "name": "index.wasm.4575e9415c73.00.bin",
+     "size": 561127
+    }
+   ]
+  }
+ }
+}

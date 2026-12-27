@@ -1,0 +1,2 @@
+# 1.57 is the first version checked that serves .html and .js files as real web pages.
+streamlit>=1.57,<2

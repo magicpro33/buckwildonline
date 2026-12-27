@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buck Wild</title>
+<base href="game/">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0f0c; color: #f2f2ec; overflow: hidden;
+    font: 16px/1.45 system-ui, "Segoe UI", sans-serif; }
+  canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; outline: none; }
+  #card { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 18px; padding: 24px; text-align: center;
+    background: #0d0f0c url("../title.jpg") center / cover no-repeat; }
+  #card::before { content: ""; position: absolute; inset: 0; background: rgba(8, 10, 7, .62); }
+  #card > * { position: relative; max-width: 34rem; margin: 0; }
+  h1 { font-size: clamp(2.6rem, 8vw, 5rem); line-height: 1; font-weight: 900; }
+  h1 b { color: #b6e02a; }
+  button, a.go { font: inherit; font-size: 1.25rem; font-weight: 800; color: #14180a; background: #b6e02a;
+    border: 0; border-radius: 10px; padding: 14px 38px; cursor: pointer; text-decoration: none; }
+  button:hover, a.go:hover { background: #c9f03d; }
+  button:focus-visible, a.go:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  button.plain { font-size: 1rem; font-weight: 600; padding: 4px; background: none; color: #f2f2ec; text-decoration: underline; }
+  label { cursor: pointer; }
+  #bar { width: min(26rem, 80vw); height: 10px; border-radius: 5px; background: rgba(255, 255, 255, .22); overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #b6e02a; }
+  #error { white-space: pre-wrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+
+<main id="card">
+  <h1>BUCK <b>WILD</b></h1>
+  <p id="note">Best with a mouse and keyboard, or a controller.</p>
+  <a id="tab" class="go" target="_blank" hidden>Play in its own tab</a>
+  <button id="play">Play</button>
+  <label id="fsrow"><input type="checkbox" id="fs" checked> Full screen</label>
+  <div id="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+  <p id="status" role="status"></p>
+  <p id="error" role="alert" hidden></p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $("canvas");
+const nativeFetch = window.fetch.bind(window);
+const MB = 1024 * 1024;
+let running = false, failed = false;
+
+// ---- Can the mouse be captured here? A sandboxed frame anywhere above us can forbid it. ----
+function lockBlocked() {
+  try {
+    for (let w = window; w !== w.parent; w = w.parent) {
+      const f = w.frameElement;
+      if (f && f.hasAttribute("sandbox") && !f.sandbox.contains("allow-pointer-lock")) return true;
+    }
+  } catch (e) { /* a frame from another site: unknown, so just try */ }
+  return !("requestPointerLock" in canvas);
+}
+const blocked = lockBlocked();
+if (blocked) {
+  $("tab").href = location.href;
+  $("tab").hidden = false;
+  $("note").textContent = "This page can't capture the mouse, so play in a separate tab for full camera control.";
+  $("play").textContent = "Play here with a controller";
+  $("play").className = "plain";
+}
+
+function fail(message) {
+  failed = true;
+  $("card").hidden = false;
+  $("bar").hidden = $("status").hidden = true;
+  $("error").textContent = message + "\n\nReload the page to try again.";
+  $("error").hidden = false;
+  if (document.fullscreenElement) document.exitFullscreen();
+}
+
+canvas.addEventListener("pointerdown", () => canvas.focus(), true);
+window.addEventListener("focus", () => running && canvas.focus());
+
+// Ctrl+W and friends: ask before the tab closes mid-game.
+window.addEventListener("beforeunload", e => { if (running && !failed) e.preventDefault(); });
+
+// ---- Big files arrive as compressed parts. Hand them to the engine as one normal download. ----
+let manifest, store = null, got = 0, all = 0;
+function progress(n) {
+  got += n;
+  const pct = Math.min(100, Math.round(100 * got / all));
+  $("bar").firstElementChild.style.width = pct + "%";
+  $("bar").setAttribute("aria-valuenow", pct);
+  $("status").textContent = got >= all ? "Starting the game..." :
+    `Downloading ${Math.round(got / MB)} of ${Math.round(all / MB)} MB`;
+}
+async function getPart(part) {
+  if (store) {
+    const hit = await store.match(part.name);
+    if (hit) { const b = await hit.blob(); if (b.size === part.size) { progress(b.size); return b; } }
+  }
+  for (let attempt = 1; ; attempt++) {
+    let seen = 0;
+    try {
+      const res = await nativeFetch(part.name);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const chunks = [], reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value); seen += value.length; progress(value.length);
+      }
+      if (seen !== part.size) throw new Error("incomplete download");
+      const blob = new Blob(chunks);
+      if (store) store.put(part.name, new Response(blob)).catch(() => {});
+      return blob;
+    } catch (e) {
+      progress(-seen);
+      if (attempt === 4) throw new Error(`Could not download ${part.name} (${e.message}).`);
+      await new Promise(r => setTimeout(r, 800 * attempt));
+    }
+  }
+}
+function openPacked(name) {
+  const file = manifest.files[name], parts = file.parts, AHEAD = 3, jobs = [];
+  const start = i => {
+    if (i < parts.length && !jobs[i]) { jobs[i] = getPart(parts[i]); jobs[i].catch(() => {}); }
+  };
+  let next = 0;
+  let body = new ReadableStream({
+    async pull(ctl) {
+      if (next === parts.length) return ctl.close();
+      for (let i = next; i < next + AHEAD; i++) start(i);
+      try {
+        ctl.enqueue(new Uint8Array(await (await jobs[next]).arrayBuffer()));
+        jobs[next++] = null;
+      } catch (e) { fail(e.message); ctl.error(e); }
+    }
+  }, { highWaterMark: 0 });
+  if (file.gzip) body = body.pipeThrough(new DecompressionStream("gzip"));
+  return new Response(body, { headers: { "Content-Type": file.type, "Content-Length": String(file.size) } });
+}
+window.fetch = (what, opts) => {
+  const url = new URL(typeof what === "string" ? what : what.url || String(what), document.baseURI);
+  const name = decodeURIComponent(url.pathname.split("/").pop());
+  return manifest && Object.hasOwn(manifest.files, name) ? Promise.resolve(openPacked(name)) : nativeFetch(what, opts);
+};
+
+async function openStore() {
+  try {
+    const keep = new Set(Object.values(manifest.files).flatMap(f => f.parts.map(p => p.name)));
+    store = await caches.open("buckwild");
+    for (const req of await store.keys())
+      if (!keep.has(new URL(req.url).pathname.split("/").pop())) await store.delete(req);
+  } catch (e) { store = null; }   // private windows: play without keeping the download
+}
+const loadScript = (src, code) => new Promise((ok, no) => {
+  const s = document.createElement("script");
+  if (!src) { s.textContent = code; document.head.appendChild(s); return ok(); }
+  s.src = src; s.onload = ok; s.onerror = () => no(new Error(`Could not load ${src}.`));
+  document.body.appendChild(s);
+});
+
+async function play() {
+  $("play").hidden = $("fsrow").hidden = $("tab").hidden = $("note").hidden = true;
+  $("bar").hidden = false;
+  $("status").textContent = "Getting ready...";
+  if ($("fs").checked) {
+    try {
+      await document.documentElement.requestFullscreen();
+      // In full screen the game can use Esc and Ctrl itself, where the browser supports it.
+      if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
+    } catch (e) { /* not allowed here: carry on in the page */ }
+  }
+  try {
+    if (!document.createElement("canvas").getContext("webgl2"))
+      throw new Error("This browser can't run the game, because WebGL 2 is off or missing. Try a current Chrome or Edge with hardware acceleration on.");
+    const res = await nativeFetch("manifest.json", { cache: "no-cache" });
+    if (!res.ok) throw new Error("The game files are missing from the server.");
+    const m = await res.json();
+    all = Object.values(m.files).flatMap(f => f.parts).reduce((n, p) => n + p.size, 0);
+    manifest = m;
+    await openStore();
+
+    const config = Object.assign({}, m.config, {
+      canvas, canvasResizePolicy: 2, focusCanvas: true, serviceWorker: "",
+      onPrintError: (...a) => console.error(...a),
+      onExit: () => { running = false; fail("The game has closed."); },
+    });
+    // Test options, for this computer only: play.html?arg=--&arg=...
+    if (["localhost", "127.0.0.1"].includes(location.hostname))
+      config.args = (config.args || []).concat(new URLSearchParams(location.search).getAll("arg"));
+
+    // The export's own <head> scripts come first, in their order.
+    for (const s of m.scripts || []) await loadScript(s.src, s.code);
+    await loadScript((config.executable || "index") + ".js");
+    await new Engine(config).startGame();
+    running = true;
+    $("card").hidden = true;
+    canvas.focus();
+  } catch (e) {
+    console.error(e);
+    if (!failed) fail(e && e.message ? e.message : String(e));
+  }
+}
+$("play").addEventListener("click", play, { once: true });
+</script>
+</body>
+</html>
