@@ -5,8 +5,16 @@
 (() => {
 	'use strict';
 	const P = window.WebGL2RenderingContext && WebGL2RenderingContext.prototype;
-	window.bwGL = { left: 0, total: 0 };
+	window.bwGL = { left: 0, total: 0, most: 2560 * 1440 };
+	// The finished picture is copied to the screen every frame, which costs Firefox a lot on a 4K screen. The engine sizes its
+	// canvas by the page's pixel ratio, so a ratio that keeps it under bwGL.most pixels is what it gets to see.
+	const ratio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+	if (ratio && ratio.get && ratio.configurable) Object.defineProperty(window, 'devicePixelRatio', {
+		configurable: true, enumerable: true, set: ratio.set,
+		get: () => Math.min(ratio.get.call(window) || 1, Math.sqrt(bwGL.most / Math.max(1, innerWidth * innerHeight))),
+	});
 	if (!P) return;
+	const SYNC = 0x9114, SIGNALED = 0x9119;
 	const NONE = 0xFFFFFFFF, DONE = 0x91B1, LINK = 0x8B82, COMPILE = 0x8B81, UNIFORMS = 0x8B86;
 	const real = {};
 	for (const k of Object.getOwnPropertyNames(P)) {
@@ -46,13 +54,38 @@
 		for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519); }
 		return (a >>> 0) + '.' + (b >>> 0) + '.' + t.length;
 	};
+	// Firefox cannot say whether a program is ready without waiting for it. There they are sent one at a time, each followed by
+	// a fence that passes once the graphics process has worked through it, so the page itself never stands still.
+	const queue = [];
+	let sent = null, fence = null;
+	const batch = []; // the others sent along with it while the loading screen is up
+	const pump = () => {
+		if (sent && waiting.has(sent)) {
+			if (real.getSyncParameter.call(gl, fence, SYNC) !== SIGNALED) return false;
+			finish(sent);
+		}
+		for (const q of batch.splice(0)) if (waiting.has(q)) finish(q);
+		if (fence) real.deleteSync.call(gl, fence);
+		const done = !!sent;
+		sent = fence = null;
+		while (queue.length) {
+			const p = queue.shift();
+			if (!waiting.has(p)) continue; // needed at once in the meantime, or deleted
+			link(sent = p);
+			for (let more = bwGL.hurry ? 5 : 0; more && queue.length; more--) { const q = queue.shift(); if (waiting.has(q)) { link(q); batch.push(q); } }
+			fence = real.fenceSync.call(gl, 0x9117, 0);
+			real.flush.call(gl);
+			break;
+		}
+		return done;
+	};
 	const first = new Map(); // source -> the program compiling it now. A twin waits for it and then comes out of the browser's cache.
-	const link = p => { p.bw.twin = null; p.bw.shaders.forEach(compile); real.linkProgram.call(gl, p); };
+	const link = p => { p.bw.twin = null; p.bw.linked = true; p.bw.shaders.forEach(compile); real.linkProgram.call(gl, p); };
 	const start = p => {
 		const b = p.bw, key = b.shaders.map(s => mark(s.bwSource || '')).join(' ');
 		const other = first.get(key);
 		if (other && waiting.has(other)) b.twin = other;
-		else { first.set(key, p); link(p); }
+		else { first.set(key, p); if (parallel) link(p); else queue.push(p); }
 		b.state = 1;
 		bwGL.total++;
 		waiting.add(p);
@@ -61,7 +94,7 @@
 	const finish = p => { // blocks if the browser is not done yet
 		const b = p.bw;
 		if (b.state === 0) start(p);
-		if (b.twin) link(p);
+		if (b.twin || (!parallel && p !== sent && !p.bw.linked)) link(p);
 		waiting.delete(p);
 		bwGL.left = waiting.size;
 		b.state = 2;
@@ -84,8 +117,14 @@
 	const restore = () => { if (cur && !deferred(cur)) real.useProgram.call(gl, cur); else if (!cur) real.useProgram.call(gl, null); };
 	const poll = () => {
 		requestAnimationFrame(poll);
-		if (!waiting.size || !parallel) return;
+		if (!gl || (!waiting.size && !sent)) return;
 		let any = false;
+		if (!parallel) {
+			any = pump();
+			for (const p of waiting) if (p.bw.twin && !waiting.has(p.bw.twin)) { finish(p); any = true; break; }
+			if (any) restore();
+			return;
+		}
 		const until = performance.now() + 12;
 		for (const p of [...waiting]) {
 			if (p.bw.twin) { if (!waiting.has(p.bw.twin)) link(p); continue; }
@@ -139,23 +178,104 @@
 	hook('getAttribLocation', function (p, n) { if (deferred(p)) { finish(p); restore(); } return real.getAttribLocation.call(this, p, n); });
 	hook('useProgram', function (p) { cur = p; if (!deferred(p)) return real.useProgram.call(this, p); });
 
-	// ---- uniforms: remembered until the program exists ----
+	// ---- uniforms: remembered until the program exists. Afterwards only changes are passed on: the engine sends every
+	// value again for every object, tens of thousands a frame, and in a browser each call is slow. ----
 	const keep = (l, fn, args) => { if (l && l.bwName) cur.bw.sets.set(l.bwName, [fn, args]); };
+	const same = (l, data, at, len) => { // compares with what this uniform holds, and remembers the new values
+		const old = l.bwHas;
+		if (!old || old.length !== len) { l.bwHas = new data.constructor(len); for (let i = 0; i < len; i++) l.bwHas[i] = data[at + i]; return false; }
+		let i = 0;
+		while (i < len && old[i] === data[at + i]) i++;
+		if (i === len) return true;
+		for (; i < len; i++) old[i] = data[at + i];
+		return false;
+	};
 	for (const n of [1, 2, 3, 4]) for (const t of ['f', 'i', 'ui']) {
 		const one = 'uniform' + n + t, many = one + 'v', f1 = real[one], fv = real[many];
-		hook(one, function (l, a, b, c, d) { if (deferred(cur)) keep(l, one, [a, b, c, d].slice(0, n)); else f1.call(this, l, a, b, c, d); });
+		if (n === 1) hook(one, function (l, a) {
+			if (deferred(cur)) return keep(l, one, [a]);
+			if (!l || l.bwOne === a) return;
+			l.bwOne = a; l.bwHas = null;
+			f1.call(this, l, a);
+		});
+		else hook(one, function (l, a, b, c, d) {
+			if (deferred(cur)) return keep(l, one, [a, b, c, d].slice(0, n));
+			if (l) { l.bwOne = undefined; l.bwHas = null; f1.call(this, l, a, b, c, d); }
+		});
 		hook(many, function (l, data, at, len) {
-			if (deferred(cur)) keep(l, many, [data.slice(at || 0, len ? (at || 0) + len : undefined)]);
-			else if (at === undefined) fv.call(this, l, data); else fv.call(this, l, data, at, len);
+			if (deferred(cur)) return keep(l, many, [data.slice(at || 0, len ? (at || 0) + len : undefined)]);
+			if (!l) return;
+			l.bwOne = undefined;
+			const from = at || 0, count = len || data.length - from;
+			if (count <= 16 ? same(l, data, from, count) : (l.bwHas = null)) return;
+			if (at === undefined) fv.call(this, l, data); else fv.call(this, l, data, at, len);
 		});
 	}
 	for (const k of Object.keys(real)) if (/^uniformMatrix/.test(k)) {
 		const f = real[k];
 		hook(k, function (l, flip, data, at, len) {
-			if (deferred(cur)) keep(l, k, [flip, data.slice(at || 0, len ? (at || 0) + len : undefined)]);
-			else if (at === undefined) f.call(this, l, flip, data); else f.call(this, l, flip, data, at, len);
+			if (deferred(cur)) return keep(l, k, [flip, data.slice(at || 0, len ? (at || 0) + len : undefined)]);
+			if (!l) return;
+			const from = at || 0, count = len || data.length - from;
+			if (!flip && count <= 16 ? same(l, data, from, count) : (l.bwHas = null)) return;
+			if (at === undefined) f.call(this, l, flip, data); else f.call(this, l, flip, data, at, len);
 		});
 	}
+
+	// ---- textures: the same goes for binding what is already bound ----
+	let unit = 0, active = 0; // the unit the engine means, and the one the browser knows about
+	const bound = []; // unit -> target -> texture
+	const settle = c => { if (active !== unit) { real.activeTexture.call(c, 0x84C0 + unit); active = unit; } };
+	hook('activeTexture', function (u) { unit = u - 0x84C0; });
+	hook('bindTexture', function (t, x) {
+		const m = bound[unit] || (bound[unit] = new Map());
+		if (m.get(t) === (x || null)) return;
+		m.set(t, x || null);
+		settle(this);
+		return real.bindTexture.call(this, t, x);
+	});
+	hook('deleteTexture', function (x) {
+		if (x) for (const m of bound) if (m) m.forEach((v, t) => { if (v === x) m.set(t, null); });
+		return real.deleteTexture.call(this, x);
+	});
+	for (const k of Object.keys(real)) if (/^(tex|copyTex|compressedTex|generateMipmap|getTexParameter)/.test(k)) {
+		const f = real[k];
+		hook(k, function (...a) { settle(this); return f.apply(this, a); });
+	}
+
+	// ---- vertex arrays and buffers: again only the changes ----
+	const plain = { on: [], step: [] }; // the state outside any vertex array
+	let vao = null, state = plain, array = null, block = null;
+	const slots = []; // uniform buffer slot -> buffer
+	hook('bindVertexArray', function (v) {
+		v = v || null;
+		if (v === vao) return;
+		vao = v;
+		state = v ? v.bwState || (v.bwState = { on: [], step: [] }) : plain;
+		return real.bindVertexArray.call(this, v);
+	});
+	hook('deleteVertexArray', function (v) { if (v && v === vao) { vao = null; state = plain; } return real.deleteVertexArray.call(this, v); });
+	hook('enableVertexAttribArray', function (i) { if (state.on[i]) return; state.on[i] = true; return real.enableVertexAttribArray.call(this, i); });
+	hook('disableVertexAttribArray', function (i) { if (!state.on[i]) return; state.on[i] = false; return real.disableVertexAttribArray.call(this, i); });
+	hook('vertexAttribDivisor', function (i, n) { if ((state.step[i] || 0) === n) return; state.step[i] = n; return real.vertexAttribDivisor.call(this, i, n); });
+	hook('bindBuffer', function (t, b) {
+		b = b || null;
+		if (t === 0x8892) { if (b === array) return; array = b; }
+		else if (t === 0x8A11) { if (b === block) return; block = b; }
+		return real.bindBuffer.call(this, t, b);
+	});
+	hook('bindBufferBase', function (t, i, b) {
+		if (t === 0x8A11) { b = b || null; if (slots[i] === b && block === b) return; slots[i] = block = b; }
+		return real.bindBufferBase.call(this, t, i, b);
+	});
+	hook('bindBufferRange', function (t, i, b, at, n) {
+		if (t === 0x8A11) { slots[i] = undefined; block = b || null; }
+		return real.bindBufferRange.call(this, t, i, b, at, n);
+	});
+	hook('deleteBuffer', function (b) {
+		if (b) { if (b === array) array = null; if (b === block) block = null; for (let i = 0; i < slots.length; i++) if (slots[i] === b) slots[i] = undefined; }
+		return real.deleteBuffer.call(this, b);
+	});
 
 	// ---- questions the engine asks once a frame: the browser would wait for the graphics card to answer ----
 	let scissor = false, target = null;
@@ -169,7 +289,7 @@
 	const ready = () => {
 		const b = cur && cur.bw;
 		if (!b || b.state >= 2) return !b || !b.bad;
-		if (b.big && parallel) { if (b.state === 0) start(cur); return false; }
+		if (b.big) { if (b.state === 0) start(cur); return false; }
 		finish(cur);
 		return !b.bad;
 	};
