@@ -23,13 +23,13 @@
  ],
  "files": {
   "buckwild.template_release.so": {
-   "size": 1442550,
+   "size": 1500523,
    "type": "application/wasm",
    "gzip": true,
    "parts": [
     {
-     "name": "buckwild.template_release.so.0c6195673b70.00.bin",
-     "size": 467494
+     "name": "buckwild.template_release.so.7be914ad4727.00.bin",
+     "size": 490303
     }
    ]
   },
@@ -71,6 +71,43 @@
     {
      "name": "index.wasm.4575e9415c73.00.bin",
      "size": 561127
+    }
+   ]
+  }
+ },
+ "phone": {
+  "index.pck": {
+   "size": 56292724,
+   "type": "application/octet-stream",
+   "gzip": false,
+   "parts": [
+    {
+     "name": "index.phone.pck.e131257fa2f5.00.bin",
+     "size": 8388608
+    },
+    {
+     "name": "index.phone.pck.e131257fa2f5.01.bin",
+     "size": 8388608
+    },
+    {
+     "name": "index.phone.pck.e131257fa2f5.02.bin",
+     "size": 8388608
+    },
+    {
+     "name": "index.phone.pck.e131257fa2f5.03.bin",
+     "size": 8388608
+    },
+    {
+     "name": "index.phone.pck.e131257fa2f5.04.bin",
+     "size": 8388608
+    },
+    {
+     "name": "index.phone.pck.e131257fa2f5.05.bin",
+     "size": 8388608
+    },
+    {
+     "name": "index.phone.pck.e131257fa2f5.06.bin",
+     "size": 5961076
     }
    ]
   }

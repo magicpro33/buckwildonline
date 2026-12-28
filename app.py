@@ -28,7 +28,7 @@ if not GAME.exists():
 game_frame = st.components.v2.component(
     "buckwild_game",
     html='<div id="slot"></div>',
-    css="#slot iframe { position: fixed; inset: 0; width: 100vw; height: 100vh; border: 0; background: #0d0f0c; }",
+    css="#slot iframe { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; border: 0; background: #0d0f0c; }",
     js="""
 export default function ({ parentElement }) {
   const slot = parentElement.querySelector("#slot");

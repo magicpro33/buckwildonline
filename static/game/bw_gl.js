@@ -5,7 +5,13 @@
 (() => {
 	'use strict';
 	const P = window.WebGL2RenderingContext && WebGL2RenderingContext.prototype;
-	window.bwGL = { left: 0, total: 0, most: 2560 * 1440 };
+	// A phone or tablet gets on-screen buttons, gentler levels and lighter pictures. The page may have decided already; ?phone=1
+	// and ?phone=0 decide by hand. A laptop with a touch screen counts as a PC, an iPad that calls itself a Mac does not.
+	if (window.bwPhone === undefined) {
+		const say = new URLSearchParams(location.search).get('phone'), ua = navigator.userAgent, touch = navigator.maxTouchPoints > 0;
+		window.bwPhone = say ? say === '1' : touch && (/Android|iPhone|iPad|iPod|Mobile/i.test(ua) || /Macintosh/.test(ua));
+	}
+	window.bwGL = { left: 0, total: 0, most: bwPhone ? 1600 * 740 : 2560 * 1440 };
 	// The finished picture is copied to the screen every frame, which costs Firefox a lot on a 4K screen. The engine sizes its
 	// canvas by the page's pixel ratio, so a ratio that keeps it under bwGL.most pixels is what it gets to see.
 	const ratio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
