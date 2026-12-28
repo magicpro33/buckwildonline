@@ -7,7 +7,7 @@
   "executable": "index",
   "experimentalVK": false,
   "fileSizes": {
-   "index.pck": 87205156,
+   "index.pck": 87069300,
    "index.wasm": 1350802
   },
   "focusCanvas": true,
@@ -34,21 +34,21 @@
    ]
   },
   "index.pck": {
-   "size": 87205156,
+   "size": 87069300,
    "type": "application/octet-stream",
    "gzip": false,
    "parts": [
     {
-     "name": "index.pck.8fcaa891ebad.00.bin",
+     "name": "index.pck.e2cad9d946f0.00.bin",
      "size": 41943040
     },
     {
-     "name": "index.pck.8fcaa891ebad.01.bin",
+     "name": "index.pck.e2cad9d946f0.01.bin",
      "size": 41943040
     },
     {
-     "name": "index.pck.8fcaa891ebad.02.bin",
-     "size": 3319076
+     "name": "index.pck.e2cad9d946f0.02.bin",
+     "size": 3183220
     }
    ]
   },
