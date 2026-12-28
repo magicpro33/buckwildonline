@@ -7,7 +7,7 @@
   "executable": "index",
   "experimentalVK": false,
   "fileSizes": {
-   "index.pck": 87202500,
+   "index.pck": 87204100,
    "index.wasm": 1350802
   },
   "focusCanvas": true,
@@ -23,32 +23,32 @@
  ],
  "files": {
   "buckwild.template_release.so": {
-   "size": 1429639,
+   "size": 1442404,
    "type": "application/wasm",
    "gzip": true,
    "parts": [
     {
-     "name": "buckwild.template_release.so.2141bdff84c9.00.bin",
-     "size": 462470
+     "name": "buckwild.template_release.so.da7e07531c5d.00.bin",
+     "size": 467486
     }
    ]
   },
   "index.pck": {
-   "size": 87202500,
+   "size": 87204100,
    "type": "application/octet-stream",
    "gzip": false,
    "parts": [
     {
-     "name": "index.pck.906ece48612c.00.bin",
+     "name": "index.pck.7fdb11081ba3.00.bin",
      "size": 41943040
     },
     {
-     "name": "index.pck.906ece48612c.01.bin",
+     "name": "index.pck.7fdb11081ba3.01.bin",
      "size": 41943040
     },
     {
-     "name": "index.pck.906ece48612c.02.bin",
-     "size": 3316420
+     "name": "index.pck.7fdb11081ba3.02.bin",
+     "size": 3318020
     }
    ]
   },
