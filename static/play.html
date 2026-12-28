@@ -73,7 +73,7 @@ const $ = id => document.getElementById(id);
 const canvas = $("canvas");
 const nativeFetch = window.fetch.bind(window);
 const MB = 1024 * 1024;
-let running = false, failed = false;
+let running = false, failed = false, leaving = false, engine = null;
 
 // ---- Phone or PC? Decided once, here, for the page and the game (which reads window.bwPhone). A laptop with a touch screen is a
 // PC, an iPad that calls itself a Mac is not. ?phone=1 and ?phone=0 decide by hand. ----
@@ -207,7 +207,8 @@ const canFill = !!(document.fullscreenEnabled && document.documentElement.reques
 const sideways = () => { try { screen.orientation.lock("landscape").catch(() => {}); } catch (e) { /* iPhone and iPad: we ask instead */ } };
 
 function setUpPhone() {
-  const root = document.documentElement, stage = $("stage"), sounds = [], songs = new Set();
+  const root = document.documentElement, stage = $("stage"), sounds = [], players = [], songs = new Set();
+  const remember = what => { try { sessionStorage.setItem("bwWhy", what); } catch (e) { /* then without the note */ } };
   root.classList.add("phone");
 
   // The engine sizes its canvas by the window. Tell it the part without notches, and always the sideways shape, so that
@@ -228,7 +229,7 @@ function setUpPhone() {
   try { navigator.audioSession.type = "playback"; } catch (e) { /* only Safari has this */ }
   const Context = window.AudioContext, Song = window.Audio;
   if (Context) window.AudioContext = class extends Context { constructor(...a) { super(...a); sounds.push(this); } };
-  window.Audio = function (...a) { const s = new Song(...a); songs.add(s); return s; };
+  window.Audio = function (...a) { const s = new Song(...a); songs.add(s); players.push(s); return s; };
   window.Audio.prototype = Song.prototype;
   const wake = () => { for (const s of sounds) if (s.state !== "running" && s.state !== "closed") s.resume().catch(() => {}); };
   window.addEventListener("touchend", () => {
@@ -257,17 +258,38 @@ function setUpPhone() {
   canvas.addEventListener("webglcontextlost", async e => {
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (leaving) return;
     running = false;
     await onScreen();
-    try { sessionStorage.setItem("bwLost", "1"); } catch (err) { /* then without the note */ }
+    remember("lost");
     location.reload();
   }, true);
-  let lost = false;
-  try { lost = sessionStorage.getItem("bwLost"); sessionStorage.removeItem("bwLost"); } catch (e) { /* no note */ }
+
+  // The game's Exit button. The game has saved; quitting the engine writes the save to the phone's storage. A browser may refuse
+  // to close the tab, so then the page starts afresh, which also gives all the memory back, and says goodbye.
+  window.bwExit = async () => {
+    if (!running || leaving) return;
+    const quit = new Promise(ok => { leaving = ok; });
+    running = false;   // so that nothing asks "leave this page?" or goes back to full screen
+    for (const s of players) s.pause();
+    for (const s of sounds) if (s.state === "running") s.suspend().catch(() => {});
+    if (awake) awake.release().catch(() => {});
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    await new Promise(ok => setTimeout(ok, 500));
+    engine.requestQuit();
+    await Promise.race([quit, new Promise(ok => setTimeout(ok, 2500))]);
+    remember("bye");
+    if (window === window.parent) window.close();
+    setTimeout(() => location.reload(), 300);
+  };
+
+  let why = null;   // why the page was started again: "lost", "bye" or nothing
+  try { why = sessionStorage.getItem("bwWhy"); sessionStorage.removeItem("bwWhy"); } catch (e) { /* no note */ }
 
   // The start screen
   $("fsrow").hidden = true;
-  $("note").textContent = lost ? "Your phone closed the game to save memory. Finished levels are kept." :
+  $("note").textContent = why === "lost" ? "Your phone closed the game to save memory. Finished levels are kept." :
+    why === "bye" ? "Thanks for playing! Your game is saved. You can close this page now." :
     "Hold your phone sideways. Use Wi-Fi for the first download.";
   if (window !== window.parent) {   // inside Streamlit's page the browser's bars stay, and full screen may be refused
     $("tab").href = location.href;
@@ -275,6 +297,8 @@ function setUpPhone() {
     $("tab").hidden = false;
     $("play").textContent = "Play inside this page";
     $("play").className = "plain";
+  } else if (why === "bye") {
+    $("play").textContent = "Play again";
   } else if (!canFill && !navigator.standalone && /iPhone|iPod/.test(navigator.userAgent)) {
     $("tip").textContent = "For full screen: tap Share, then Add to Home Screen, and open Buck Wild from there.";
     $("tip").hidden = false;
@@ -311,7 +335,7 @@ async function play() {
     const config = Object.assign({}, m.config, {
       canvas, canvasResizePolicy: 2, focusCanvas: true, serviceWorker: "",
       onPrintError: (...a) => console.error(...a),
-      onExit: () => { running = false; fail("The game has closed."); },
+      onExit: () => { running = false; if (leaving) leaving(); else fail("The game has closed."); },
     });
     // Test options, for this computer only: play.html?arg=--&arg=...
     if (["localhost", "127.0.0.1"].includes(location.hostname))
@@ -320,7 +344,8 @@ async function play() {
     // The export's own <head> scripts come first, in their order.
     for (const s of m.scripts || []) await loadScript(s.src, s.code);
     await loadScript((config.executable || "index") + ".js");
-    await new Engine(config).startGame();
+    engine = new Engine(config);
+    await engine.startGame();
     running = true;
     $("card").hidden = true;
     if (phone) document.documentElement.classList.add("playing");

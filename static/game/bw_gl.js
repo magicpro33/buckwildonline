@@ -46,6 +46,7 @@
 		if (typeof d.value === 'function') real[k] = d.value;
 	}
 	const hook = (k, f) => { P[k] = f; };
+	const nextPicture = window.requestAnimationFrame.bind(window);
 	let gl = null, parallel = false, cur = null; // cur: the program the engine believes is in use
 
 	// The engine makes a new version of a shader for every mix of circumstances: fog or none, a lamp nearby or none. Each one
@@ -176,7 +177,7 @@
 		return done;
 	};
 	const poll = () => {
-		requestAnimationFrame(poll);
+		nextPicture(poll);
 		if (!gl || (!waiting.size && !fence)) return;
 		if (!parallel) { pump(); return; }
 		const until = performance.now() + 12;
@@ -186,7 +187,38 @@
 			if (performance.now() > until) break;
 		}
 	};
-	requestAnimationFrame(poll);
+	nextPicture(poll);
+
+	// ---- phones: an even pace. The engine gets its turn once bwGL.gap ms have passed since the last one, by the screen's own clock.
+	// 28.5 makes 30 a second on screens of 60, 90 and 120 Hz; 0 is as fast as the phone can. Loading is never held back. ----
+	bwGL.gap = 0;
+	if (bwPhone) {
+		const jobs = new Map();
+		let id = 0, asked = false, last = 0, shown = null, easy = false, frames = 0, easies = 0;
+		const turn = now => {
+			const gone = now - last;
+			if (bwGL.gap && !hurry && gone >= 0 && gone < bwGL.gap) {
+				// a picture that is finished one refresh of a 60 Hz screen later leaves half of the time unused
+				if (shown && !easy && gone < 20) easy = real.getSyncParameter.call(gl, shown, SYNC) === SIGNALED;
+				nextPicture(turn);
+				return;
+			}
+			if (shown) { real.deleteSync.call(gl, shown); shown = null; frames++; if (easy) easies++; }
+			easy = asked = false;
+			last = now;
+			const run = [...jobs.values()];
+			jobs.clear();
+			for (const f of run) f(now);
+			if (bwGL.gap && !hurry && gl) shown = real.fenceSync.call(gl, 0x9117, 0);
+		};
+		window.requestAnimationFrame = f => {
+			jobs.set(++id, f);
+			if (!asked) { asked = true; nextPicture(turn); }
+			return id;
+		};
+		window.cancelAnimationFrame = i => { jobs.delete(i); };
+		bwGL.ease = () => { const e = frames ? easies / frames : 0; frames = easies = 0; return e; }; // the share of such pictures since it was last asked
+	}
 
 	// ---- the list of what each level needs, recorded beforehand: started as soon as a level begins to load, so nothing has to
 	// be compiled in the middle of play ----

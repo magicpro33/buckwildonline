@@ -23,13 +23,13 @@
  ],
  "files": {
   "buckwild.template_release.so": {
-   "size": 1500523,
+   "size": 1503853,
    "type": "application/wasm",
    "gzip": true,
    "parts": [
     {
-     "name": "buckwild.template_release.so.7be914ad4727.00.bin",
-     "size": 490303
+     "name": "buckwild.template_release.so.7722b41ec529.00.bin",
+     "size": 491586
     }
    ]
   },
